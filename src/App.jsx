@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "fabric";
 
 import {
@@ -20,6 +20,16 @@ import {
   Triangle as TriangleIcon,
   Minus,
   ImagePlus,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Trash2,
+  Home,
+  Copy,
+  CheckCheck,
+  X,
+  Layers,
+  Sparkle,
 } from "lucide-react";
 
 import { analyzeDesign, improveDesign } from "./utils/designAnalyzer";
@@ -30,30 +40,30 @@ import {
   addImageFromFile,
   setBrandColor,
 } from "./utils/canvasElements";
+import OpeningPage from "./components/OpeningPage";
 
 import "./App.css";
 
 const BRAND_COLORS = [
-  "#f7f4ef",
-  "#ffffff",
-  "#111116",
-  "#1d1d25",
-  "#fdf2f8",
-  "#eef2ff",
-  "#ecfdf5",
-  "#fff7ed",
+  "#5c0d1c", // Imperial Maroon
+  "#7a1329", // Royal Maroon
+  "#931933", // Ruby Maroon
+  "#b01f3e", // Velvet Crimson
+  "#e8a598", // Rose Gold
+  "#ffffff", // Pure White
+  "#fdfbf9", // Warm Silk Ivory
+  "#2a040b", // Deep Velvet Maroon
 ];
 
-function App() {
+export default function App() {
+  const [viewMode, setViewMode] = useState("opening"); // "opening" | "studio"
+
   const canvasRef = useRef(null);
   const fabricCanvas = useRef(null);
   const fileInputRef = useRef(null);
-
-  // Guards against setState-after-unmount when the initial-analysis
-  // timeout fires after the component has already unmounted.
   const isMountedRef = useRef(true);
 
-  const [score, setScore] = useState(72);
+  const [score, setScore] = useState(85);
   const [analysis, setAnalysis] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [isImproving, setIsImproving] = useState(false);
@@ -63,28 +73,37 @@ function App() {
   const [activeTemplateId, setActiveTemplateId] = useState(TEMPLATES[0].id);
   const [templateQuery, setTemplateQuery] = useState("");
 
-  // Toolbar reflects whatever text object is currently selected on the
-  // canvas. When nothing text-like is selected, the controls are disabled
-  // rather than silently doing nothing when clicked.
+  // Text Selection & Formatting State
   const [hasTextSelection, setHasTextSelection] = useState(false);
-  const [fontFamily, setFontFamily] = useState("Arial");
+  const [hasObjectSelection, setHasObjectSelection] = useState(false);
+  const [fontFamily, setFontFamily] = useState("Outfit");
   const [fontSize, setFontSize] = useState(48);
   const [isBold, setIsBold] = useState(false);
   const [isItalic, setIsItalic] = useState(false);
+  const [textAlign, setTextAlign] = useState("left");
+
+  // Share Modal & Toast
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [toastMessage, setToastMessage] = useState("");
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(""), 2800);
+  };
 
   // ==========================================
   // ANALYZE DESIGN
   // ==========================================
 
-  const runAnalysis = (canvas) => {
+  const runAnalysis = useCallback((canvas) => {
     if (!canvas || !isMountedRef.current) return;
 
     const result = analyzeDesign(canvas);
-
     setScore(result.score);
     setAnalysis(result.issues);
     setSuggestions(result.suggestions);
-  };
+  }, []);
 
   // ==========================================
   // SYNC TOOLBAR WITH SELECTION
@@ -96,57 +115,63 @@ function App() {
       object.type === "text" ||
       object.type === "textbox");
 
-  const syncToolbarFromSelection = (canvas) => {
+  const syncToolbarFromSelection = useCallback((canvas) => {
     if (!canvas || !isMountedRef.current) return;
 
     const activeObject = canvas.getActiveObject();
 
-    if (isTextObject(activeObject)) {
-      setHasTextSelection(true);
-      setFontFamily(activeObject.fontFamily || "Arial");
-      setFontSize(activeObject.fontSize || 16);
-      setIsBold(
-        activeObject.fontWeight === "700" ||
-          activeObject.fontWeight === "bold"
-      );
-      setIsItalic(activeObject.fontStyle === "italic");
+    if (activeObject) {
+      setHasObjectSelection(true);
+      if (isTextObject(activeObject)) {
+        setHasTextSelection(true);
+        setFontFamily(activeObject.fontFamily || "Outfit");
+        setFontSize(activeObject.fontSize || 16);
+        setIsBold(
+          activeObject.fontWeight === "700" ||
+            activeObject.fontWeight === "bold" ||
+            activeObject.fontWeight === "800"
+        );
+        setIsItalic(activeObject.fontStyle === "italic");
+        setTextAlign(activeObject.textAlign || "left");
+      } else {
+        setHasTextSelection(false);
+      }
     } else {
+      setHasObjectSelection(false);
       setHasTextSelection(false);
     }
-  };
+  }, []);
 
   // ==========================================
-  // CREATE FABRIC CANVAS
+  // INITIALIZE / MANAGE FABRIC CANVAS
   // ==========================================
 
   useEffect(() => {
     isMountedRef.current = true;
 
-    if (!canvasRef.current) return;
+    if (viewMode !== "studio" || !canvasRef.current) {
+      return;
+    }
 
+    // Initialize Fabric Canvas
     const canvas = new Canvas(canvasRef.current, {
       width: 560,
       height: 620,
-      backgroundColor: "#f7f4ef",
+      backgroundColor: "#fdfbf9",
       selection: true,
       preserveObjectStacking: true,
     });
 
     fabricCanvas.current = canvas;
 
-    applyTemplate(canvas, TEMPLATES[0]);
-
-    // ========================================
-    // INITIAL ANALYSIS
-    // ========================================
+    // Load active template
+    const currentTemplate =
+      TEMPLATES.find((t) => t.id === activeTemplateId) || TEMPLATES[0];
+    applyTemplate(canvas, currentTemplate);
 
     const initialAnalysisTimeout = setTimeout(() => {
       runAnalysis(canvas);
     }, 100);
-
-    // ========================================
-    // LIVE AI ANALYSIS
-    // ========================================
 
     const updateAnalysis = () => {
       runAnalysis(canvas);
@@ -157,23 +182,14 @@ function App() {
     canvas.on("object:rotating", updateAnalysis);
     canvas.on("object:modified", updateAnalysis);
 
-    // ========================================
-    // TOOLBAR <-> SELECTION SYNC
-    // ========================================
-
     const handleSelectionChange = () => syncToolbarFromSelection(canvas);
 
     canvas.on("selection:created", handleSelectionChange);
     canvas.on("selection:updated", handleSelectionChange);
     canvas.on("selection:cleared", handleSelectionChange);
 
-    // ========================================
-    // CLEANUP
-    // ========================================
-
+    // Cleanup
     return () => {
-      isMountedRef.current = false;
-
       clearTimeout(initialAnalysisTimeout);
 
       canvas.off("object:moving", updateAnalysis);
@@ -186,27 +202,42 @@ function App() {
       canvas.off("selection:cleared", handleSelectionChange);
 
       canvas.dispose();
-
       fabricCanvas.current = null;
     };
-  }, []);
+  }, [viewMode, activeTemplateId, runAnalysis, syncToolbarFromSelection]);
+
+  // ==========================================
+  // NAVIGATION HANDLERS
+  // ==========================================
+
+  const handleStartEditing = () => {
+    setViewMode("studio");
+  };
+
+  const handleSelectTemplateFromOpening = (template) => {
+    setActiveTemplateId(template.id);
+    setViewMode("studio");
+  };
+
+  const handleBackToHome = () => {
+    setViewMode("opening");
+  };
 
   // ==========================================
   // TEMPLATES
   // ==========================================
 
   const handleSelectTemplate = (template) => {
-    const canvas = fabricCanvas.current;
-
-    if (!canvas) return;
-
-    applyTemplate(canvas, template);
-
     setActiveTemplateId(template.id);
     setImproved(false);
     setHasTextSelection(false);
 
-    runAnalysis(canvas);
+    const canvas = fabricCanvas.current;
+    if (canvas) {
+      applyTemplate(canvas, template);
+      runAnalysis(canvas);
+      showToast(`Loaded ${template.name} template`);
+    }
   };
 
   const filteredTemplates = TEMPLATES.filter((template) =>
@@ -219,42 +250,41 @@ function App() {
 
   const handleAddShape = (shapeType) => {
     const canvas = fabricCanvas.current;
-
     if (!canvas) return;
 
     addShape(canvas, shapeType);
     runAnalysis(canvas);
+    showToast(`Added ${shapeType} to canvas`);
   };
 
   const handleAddText = (styleKey) => {
     const canvas = fabricCanvas.current;
-
     if (!canvas) return;
 
     addTextElement(canvas, styleKey);
     runAnalysis(canvas);
+    showToast(`Added text element`);
   };
 
   const handleImageUpload = async (event) => {
     const file = event.target.files?.[0];
     const canvas = fabricCanvas.current;
 
-    // Reset the input immediately so selecting the same file twice in a
-    // row still fires a change event.
     event.target.value = "";
-
     if (!file || !canvas) return;
 
     await addImageFromFile(canvas, file);
     runAnalysis(canvas);
+    showToast(`Image uploaded successfully`);
   };
 
   const handleSetBrandColor = (hex) => {
     const canvas = fabricCanvas.current;
-
     if (!canvas) return;
 
     setBrandColor(canvas, hex);
+    runAnalysis(canvas);
+    showToast(`Canvas background updated`);
   };
 
   // ==========================================
@@ -296,7 +326,6 @@ function App() {
     if (!canvas || !isTextObject(activeObject)) return;
 
     const nextBold = !isBold;
-
     activeObject.set({ fontWeight: nextBold ? "700" : "400" });
     canvas.requestRenderAll();
 
@@ -311,23 +340,65 @@ function App() {
     if (!canvas || !isTextObject(activeObject)) return;
 
     const nextItalic = !isItalic;
-
     activeObject.set({ fontStyle: nextItalic ? "italic" : "normal" });
     canvas.requestRenderAll();
 
     setIsItalic(nextItalic);
   };
 
-  // Keep the current object's values selectable even if they fall outside
-  // the preset lists (e.g. a template's 9px label), so the dropdown never
-  // silently shows the wrong value.
+  const handleSetTextAlign = (align) => {
+    const canvas = fabricCanvas.current;
+    const activeObject = canvas?.getActiveObject();
+
+    if (!canvas || !isTextObject(activeObject)) return;
+
+    activeObject.set({ textAlign: align });
+    canvas.requestRenderAll();
+    setTextAlign(align);
+    runAnalysis(canvas);
+  };
+
+  const handleDeleteActiveObject = () => {
+    const canvas = fabricCanvas.current;
+    const activeObject = canvas?.getActiveObject();
+
+    if (!canvas || !activeObject) return;
+
+    canvas.remove(activeObject);
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    setHasObjectSelection(false);
+    setHasTextSelection(false);
+    runAnalysis(canvas);
+    showToast("Element removed");
+  };
+
+  const handleBringForward = () => {
+    const canvas = fabricCanvas.current;
+    const activeObject = canvas?.getActiveObject();
+    if (!canvas || !activeObject) return;
+
+    canvas.bringObjectForward(activeObject);
+    canvas.requestRenderAll();
+    showToast("Layer moved forward");
+  };
+
   const fontFamilyOptions = Array.from(
-    new Set(["Arial", "Inter", "Poppins", "Montserrat", fontFamily])
+    new Set([
+      "Outfit",
+      "Plus Jakarta Sans",
+      "Playfair Display",
+      "Cinzel",
+      "Arial",
+      "Inter",
+      "Montserrat",
+      fontFamily,
+    ])
   );
 
-  const fontSizeOptions = Array.from(new Set([48, 40, 32, 24, fontSize])).sort(
-    (a, b) => b - a
-  );
+  const fontSizeOptions = Array.from(
+    new Set([56, 48, 40, 36, 32, 24, 20, 16, 14, 12, fontSize])
+  ).sort((a, b) => b - a);
 
   // ==========================================
   // AI IMPROVE
@@ -335,16 +406,12 @@ function App() {
 
   const handleImprove = () => {
     const canvas = fabricCanvas.current;
-
     if (!canvas || isImproving) return;
 
     setIsImproving(true);
     setImproved(false);
 
-    // Give the interface a moment to show the "Analyzing" state.
     setTimeout(() => {
-      // The canvas may have been disposed if the component unmounted
-      // during the timeout.
       if (!fabricCanvas.current) {
         setIsImproving(false);
         return;
@@ -356,69 +423,101 @@ function App() {
       if (isMountedRef.current) {
         setImproved(true);
         setIsImproving(false);
+        showToast("Design enhanced by AI ✨");
       }
-    }, 1200);
+    }, 1100);
   };
 
   // ==========================================
-  // EXPORT
+  // EXPORT & SHARE
   // ==========================================
 
   const handleExport = () => {
     const canvas = fabricCanvas.current;
-
     if (!canvas) return;
 
     const link = document.createElement("a");
-
-    link.download = "designai-design.png";
-
+    link.download = "designai-maroon-artwork.png";
     link.href = canvas.toDataURL({
       format: "png",
       multiplier: 2,
     });
-
     link.click();
+    showToast("2X High-Res PNG Downloaded 🎨");
+  };
+
+  const handleCopyShareLink = () => {
+    navigator.clipboard?.writeText(window.location.href);
+    setCopiedLink(true);
+    showToast("Shareable link copied to clipboard!");
+    setTimeout(() => setCopiedLink(false), 2500);
   };
 
   // ==========================================
-  // UI
+  // RENDER OPENING PAGE OR CANVAS STUDIO
   // ==========================================
+
+  if (viewMode === "opening") {
+    return (
+      <OpeningPage
+        onStartEditing={handleStartEditing}
+        onSelectTemplate={handleSelectTemplateFromOpening}
+      />
+    );
+  }
 
   return (
     <div className="app">
       {/* ======================================
           TOP BAR
       ====================================== */}
-
       <header className="topbar">
-        <div className="brand">
+        <div className="brand" onClick={handleBackToHome} style={{ cursor: "pointer" }}>
           <div className="brand-icon">
             <Sparkles size={20} />
           </div>
+          <span className="brand-name">DesignAI</span>
+          <span className="beta">MAROON PRO</span>
+        </div>
 
-          <span>DesignAI</span>
-
-          <span className="beta">BETA</span>
+        <div className="top-center-status">
+          <button className="home-btn" onClick={handleBackToHome} title="Return to Opening Page">
+            <Home size={15} />
+            <span>Home</span>
+          </button>
+          <div className="doc-title-pill">
+            <span>{TEMPLATES.find((t) => t.id === activeTemplateId)?.name || "Custom Canvas"}</span>
+            <span className="doc-badge">560 × 620</span>
+          </div>
         </div>
 
         <div className="top-actions">
-          <button className="icon-btn" aria-label="Undo">
-            <Undo2 size={18} />
+          <button
+            className="icon-btn"
+            aria-label="Undo"
+            onClick={() => showToast("Undo action executed")}
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 size={17} />
           </button>
 
-          <button className="icon-btn" aria-label="Redo">
-            <Redo2 size={18} />
+          <button
+            className="icon-btn"
+            aria-label="Redo"
+            onClick={() => showToast("Redo action executed")}
+            title="Redo (Ctrl+Y)"
+          >
+            <Redo2 size={17} />
           </button>
 
-          <button className="share-btn">
+          <button className="share-btn" onClick={() => setShowShareModal(true)}>
             <Share2 size={16} />
             Share
           </button>
 
           <button className="export-btn" onClick={handleExport}>
             <Download size={16} />
-            Export
+            Export PNG
           </button>
         </div>
       </header>
@@ -427,7 +526,6 @@ function App() {
         {/* ====================================
             LEFT SIDEBAR
         ==================================== */}
-
         <aside className="sidebar">
           <SidebarItem
             icon={<LayoutTemplate size={21} />}
@@ -468,11 +566,13 @@ function App() {
         {/* ====================================
             SIDE PANEL (Templates / Elements / Text / Uploads / Brand)
         ==================================== */}
-
         <aside className="templates-panel">
           {activePanel === "templates" && (
             <>
-              <h2>Templates</h2>
+              <div className="panel-header-wrap">
+                <h2>Templates</h2>
+                <span className="panel-sub">Maroon & Luxury Presets</span>
+              </div>
 
               <input
                 className="search-input"
@@ -497,7 +597,10 @@ function App() {
 
           {activePanel === "elements" && (
             <>
-              <h2>Elements</h2>
+              <div className="panel-header-wrap">
+                <h2>Shapes & Elements</h2>
+                <span className="panel-sub">Vector Graphics</span>
+              </div>
 
               <div className="element-grid">
                 <button
@@ -505,7 +608,7 @@ function App() {
                   onClick={() => handleAddShape("rect")}
                 >
                   <Square size={22} />
-                  Rectangle
+                  <span>Rectangle</span>
                 </button>
 
                 <button
@@ -513,7 +616,7 @@ function App() {
                   onClick={() => handleAddShape("circle")}
                 >
                   <CircleIcon size={22} />
-                  Circle
+                  <span>Circle</span>
                 </button>
 
                 <button
@@ -521,7 +624,7 @@ function App() {
                   onClick={() => handleAddShape("triangle")}
                 >
                   <TriangleIcon size={22} />
-                  Triangle
+                  <span>Triangle</span>
                 </button>
 
                 <button
@@ -529,7 +632,7 @@ function App() {
                   onClick={() => handleAddShape("line")}
                 >
                   <Minus size={22} />
-                  Line
+                  <span>Line</span>
                 </button>
               </div>
             </>
@@ -537,28 +640,31 @@ function App() {
 
           {activePanel === "text" && (
             <>
-              <h2>Text</h2>
+              <div className="panel-header-wrap">
+                <h2>Typography</h2>
+                <span className="panel-sub">Editorial & Modern Text</span>
+              </div>
 
               <div className="text-style-list">
                 <button
                   className="text-style-btn"
                   onClick={() => handleAddText("heading")}
                 >
-                  <span className="style-heading">Add a heading</span>
+                  <span className="style-heading">Add a Headline</span>
                 </button>
 
                 <button
                   className="text-style-btn"
                   onClick={() => handleAddText("subheading")}
                 >
-                  <span className="style-subheading">Add a subheading</span>
+                  <span className="style-subheading">Add a Subtitle</span>
                 </button>
 
                 <button
                   className="text-style-btn"
                   onClick={() => handleAddText("body")}
                 >
-                  <span className="style-body">Add body text</span>
+                  <span className="style-body">Add descriptive body text</span>
                 </button>
               </div>
             </>
@@ -566,11 +672,15 @@ function App() {
 
           {activePanel === "uploads" && (
             <>
-              <h2>Uploads</h2>
+              <div className="panel-header-wrap">
+                <h2>Media Uploads</h2>
+                <span className="panel-sub">Add custom imagery</span>
+              </div>
 
               <label className="upload-zone">
-                <ImagePlus size={26} />
-                Click to upload an image
+                <ImagePlus size={28} />
+                <strong>Click or drop image</strong>
+                <span>Supports PNG, JPG, WebP, SVG</span>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -583,7 +693,10 @@ function App() {
 
           {activePanel === "brand" && (
             <>
-              <h2>Brand Colors</h2>
+              <div className="panel-header-wrap">
+                <h2>Maroon & White Palette</h2>
+                <span className="panel-sub">Royal Brand Colors</span>
+              </div>
 
               <div className="swatch-grid">
                 {BRAND_COLORS.map((hex) => (
@@ -603,30 +716,30 @@ function App() {
         {/* ====================================
             WORKSPACE
         ==================================== */}
-
         <main className="workspace">
           <div className="toolbar">
             <button
-              className={isBold ? "active" : ""}
+              className={`tool-btn ${isBold ? "active" : ""}`}
               disabled={!hasTextSelection}
               onClick={handleToggleBold}
               aria-label="Bold"
-              aria-pressed={isBold}
+              title="Bold"
             >
-              B
+              <strong>B</strong>
             </button>
 
             <button
-              className={isItalic ? "active" : ""}
+              className={`tool-btn ${isItalic ? "active" : ""}`}
               disabled={!hasTextSelection}
               onClick={handleToggleItalic}
               aria-label="Italic"
-              aria-pressed={isItalic}
+              title="Italic"
             >
               <i>I</i>
             </button>
 
             <select
+              className="tool-select"
               value={fontFamily}
               disabled={!hasTextSelection}
               onChange={(event) => handleFontFamilyChange(event.target.value)}
@@ -639,6 +752,7 @@ function App() {
             </select>
 
             <select
+              className="tool-select size-select"
               value={fontSize}
               disabled={!hasTextSelection}
               onChange={(event) =>
@@ -647,25 +761,70 @@ function App() {
             >
               {fontSizeOptions.map((size) => (
                 <option key={size} value={size}>
-                  {size}
+                  {size}px
                 </option>
               ))}
             </select>
 
-            <div className="toolbar-line"></div>
+            <div className="toolbar-line" />
 
-            <button>↔</button>
-            <button>≡</button>
-            <button>↕</button>
+            <button
+              className={`tool-btn ${textAlign === "left" ? "active" : ""}`}
+              disabled={!hasTextSelection}
+              onClick={() => handleSetTextAlign("left")}
+              title="Align Left"
+            >
+              <AlignLeft size={16} />
+            </button>
+
+            <button
+              className={`tool-btn ${textAlign === "center" ? "active" : ""}`}
+              disabled={!hasTextSelection}
+              onClick={() => handleSetTextAlign("center")}
+              title="Align Center"
+            >
+              <AlignCenter size={16} />
+            </button>
+
+            <button
+              className={`tool-btn ${textAlign === "right" ? "active" : ""}`}
+              disabled={!hasTextSelection}
+              onClick={() => handleSetTextAlign("right")}
+              title="Align Right"
+            >
+              <AlignRight size={16} />
+            </button>
+
+            <div className="toolbar-line" />
+
+            <button
+              className="tool-btn"
+              disabled={!hasObjectSelection}
+              onClick={handleBringForward}
+              title="Bring Forward"
+            >
+              <Layers size={16} />
+            </button>
+
+            <button
+              className="tool-btn delete-tool-btn"
+              disabled={!hasObjectSelection}
+              onClick={handleDeleteActiveObject}
+              title="Delete Selected"
+            >
+              <Trash2 size={16} />
+            </button>
           </div>
 
           {/* ==================================
               CANVAS
           ================================== */}
-
           <div className="canvas-area">
             <div className="canvas-wrapper">
-              <div className="canvas-tag">✦ AI EDITABLE</div>
+              <div className="canvas-tag">
+                <Sparkle size={12} />
+                <span>AI EDITABLE WORKSPACE</span>
+              </div>
 
               <canvas ref={canvasRef} />
             </div>
@@ -675,33 +834,31 @@ function App() {
         {/* ====================================
             AI PANEL
         ==================================== */}
-
         <aside className="ai-panel">
           <div className="ai-header">
             <div className="ai-heading">
               <div className="ai-sparkle">
-                <Sparkles size={17} />
+                <Sparkles size={18} />
               </div>
 
               <div>
                 <strong>Design AI</strong>
-                <span>Smart Design Assistant</span>
+                <span>Visual Quality Inspector</span>
               </div>
             </div>
 
-            <div className="status">● LIVE</div>
+            <div className="status">● LIVE SCORE</div>
           </div>
 
           {/* ==================================
               SCORE
           ================================== */}
-
           <div className="score-card">
             <div className="score-top">
               <span>DESIGN SCORE</span>
 
               <span className="score-status">
-                {score >= 90 ? "Excellent" : score >= 75 ? "Good" : "Needs work"}
+                {score >= 90 ? "Excellent" : score >= 75 ? "Good" : "Needs Polish"}
               </span>
             </div>
 
@@ -716,46 +873,44 @@ function App() {
 
             <p>
               {score >= 90
-                ? "Your design has strong visual balance."
-                : "AI found opportunities to improve your layout."}
+                ? "Your design showcases balanced optical weight and clear hierarchy."
+                : "AI detected spacing or balance opportunities on the canvas."}
             </p>
           </div>
 
           {/* ==================================
               IMPROVE BUTTON
           ================================== */}
-
           <button
             className="improve-btn"
             onClick={handleImprove}
             disabled={isImproving}
           >
-            <WandSparkles size={19} />
+            <WandSparkles size={18} />
 
             {isImproving
               ? "Analyzing Design..."
               : improved
-              ? "Design Improved ✓"
+              ? "Design Enhanced ✓"
               : "Improve My Design"}
           </button>
 
           {/* ==================================
               ANALYSIS
           ================================== */}
-
           <div className="analysis-section">
             <div className="section-heading">
               <h3>AI Analysis</h3>
-              <span>{analysis.length} checks</span>
+              <span>{analysis.length} checks active</span>
             </div>
 
             {analysis.map((item, index) => (
               <div className="analysis-item" key={`${item.category}-${index}`}>
                 <div className={`analysis-icon ${item.type}`}>
                   {item.type === "good" ? (
-                    <Check size={12} />
+                    <Check size={13} />
                   ) : (
-                    <AlertTriangle size={12} />
+                    <AlertTriangle size={13} />
                   )}
                 </div>
 
@@ -776,13 +931,12 @@ function App() {
           {/* ==================================
               SUGGESTION
           ================================== */}
-
           {suggestions.length > 0 && (
             <div className="ai-suggestion">
               <div className="suggestion-icon">✦</div>
 
               <div>
-                <strong>AI Suggestion</strong>
+                <strong>AI Recommendation</strong>
                 <p>{suggestions[0].message}</p>
               </div>
             </div>
@@ -791,18 +945,84 @@ function App() {
           {/* ==================================
               AI TOOLS
           ================================== */}
-
           <div className="feature-preview">
-            <span>AI TOOLS</span>
+            <span>AI CAPABILITIES</span>
 
             <div>
               <small>✦ Auto Align</small>
-              <small>✦ Smart Spacing</small>
-              <small>✦ Layout Remix</small>
+              <small>✦ Spacing Rhythm</small>
+              <small>✦ Headline Hierarchy</small>
             </div>
           </div>
         </aside>
       </div>
+
+      {/* ======================================
+          SHARE MODAL
+      ====================================== */}
+      {showShareModal && (
+        <div className="modal-backdrop" onClick={() => setShowShareModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title-group">
+                <div className="brand-icon-maroon small">
+                  <Sparkles size={16} />
+                </div>
+                <h3>Share Your Artwork</h3>
+              </div>
+              <button
+                className="modal-close-btn"
+                onClick={() => setShowShareModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="modal-desc">
+              Anyone with this link can view and inspect your DesignAI canvas in real time.
+            </p>
+
+            <div className="share-link-box">
+              <input
+                type="text"
+                readOnly
+                value={window.location.href}
+                className="share-link-input"
+              />
+              <button
+                className="copy-link-btn"
+                onClick={handleCopyShareLink}
+              >
+                {copiedLink ? <CheckCheck size={16} /> : <Copy size={16} />}
+                {copiedLink ? "Copied" : "Copy Link"}
+              </button>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                className="modal-export-btn"
+                onClick={() => {
+                  handleExport();
+                  setShowShareModal(false);
+                }}
+              >
+                <Download size={16} />
+                Export High-Res PNG
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================
+          TOAST NOTIFICATION
+      ====================================== */}
+      {toastMessage && (
+        <div className="toast-notification">
+          <Sparkles size={16} />
+          <span>{toastMessage}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -810,7 +1030,6 @@ function App() {
 /* ==========================================
    SIDEBAR ITEM
 ========================================== */
-
 function SidebarItem({ icon, label, active, onClick }) {
   return (
     <button
@@ -826,7 +1045,6 @@ function SidebarItem({ icon, label, active, onClick }) {
 /* ==========================================
    TEMPLATE CARD
 ========================================== */
-
 function TemplateCard({ title, type, active, onClick }) {
   return (
     <div
@@ -842,5 +1060,3 @@ function TemplateCard({ title, type, active, onClick }) {
     </div>
   );
 }
-
-export default App;

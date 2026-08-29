@@ -20,9 +20,9 @@ export function addShape(canvas, shapeType) {
         top: CENTER.y - 40,
         width: 120,
         height: 80,
-        rx: 6,
-        ry: 6,
-        fill: "#7c3aed",
+        rx: 8,
+        ry: 8,
+        fill: "#5c0d1c",
       });
       break;
 
@@ -31,7 +31,7 @@ export function addShape(canvas, shapeType) {
         left: CENTER.x - 50,
         top: CENTER.y - 50,
         radius: 50,
-        fill: "#38bdf8",
+        fill: "#e8a598",
       });
       break;
 
@@ -41,14 +41,14 @@ export function addShape(canvas, shapeType) {
         top: CENTER.y - 45,
         width: 100,
         height: 90,
-        fill: "#facc15",
+        fill: "#931933",
       });
       break;
 
     case "line":
       shape = new Line(
         [CENTER.x - 80, CENTER.y, CENTER.x + 80, CENTER.y],
-        { stroke: "#171717", strokeWidth: 4 }
+        { stroke: "#5c0d1c", strokeWidth: 4 }
       );
       break;
 
@@ -62,9 +62,9 @@ export function addShape(canvas, shapeType) {
 }
 
 const TEXT_STYLES = {
-  heading: { fontSize: 40, fontWeight: "700", text: "Add a heading" },
-  subheading: { fontSize: 22, fontWeight: "600", text: "Add a subheading" },
-  body: { fontSize: 14, fontWeight: "400", text: "Add a little body text" },
+  heading: { fontSize: 38, fontWeight: "800", text: "Luxury Headline" },
+  subheading: { fontSize: 20, fontWeight: "600", text: "Subheading with elegance" },
+  body: { fontSize: 14, fontWeight: "400", text: "Add your detailed description here" },
 };
 
 /**
@@ -82,8 +82,8 @@ export function addTextElement(canvas, styleKey) {
     top: 80 + Math.random() * 40,
     fontSize: style.fontSize,
     fontWeight: style.fontWeight,
-    fontFamily: "Arial",
-    fill: "#171717",
+    fontFamily: "Outfit",
+    fill: "#2a040b",
     originX: "left",
     originY: "top",
   });
